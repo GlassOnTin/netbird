@@ -48,7 +48,7 @@ func CreateConnection(ctx context.Context, addr string, tlsEnabled bool, compone
 
 	opts := []grpc.DialOption{
 		transportOption,
-		WithCustomDialer(tlsEnabled, component),
+		withCustomDialerContext(ctx, tlsEnabled, component),
 		grpc.WithBlock(),
 		grpc.WithKeepaliveParams(keepalive.ClientParameters{
 			Time:    30 * time.Second,

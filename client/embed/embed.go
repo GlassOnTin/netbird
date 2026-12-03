@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/netbirdio/netbird/client/internal/auth"
 	"github.com/netbirdio/netbird/client/internal/peer"
 	"github.com/netbirdio/netbird/client/internal/profilemanager"
+	nbnet "github.com/netbirdio/netbird/client/net"
 	sshcommon "github.com/netbirdio/netbird/client/ssh"
 	"github.com/netbirdio/netbird/client/system"
 	"github.com/netbirdio/netbird/shared/management/domain"
@@ -52,6 +54,7 @@ type Client struct {
 	cancel     context.CancelFunc
 	setupKey   string
 	jwtToken   string
+	socks5Proxy string
 	connect    *internal.ConnectClient
 	recorder   *peer.Status
 
@@ -108,6 +111,11 @@ type Options struct {
 	MTU *uint16
 	// DNSLabels defines additional DNS labels configured in the peer.
 	DNSLabels []string
+	// SOCKS5Proxy optionally routes TCP underlay dials (management gRPC,
+	// signal gRPC, WebSocket relay, TURN-over-TCP, and OIDC device-flow HTTP)
+	// through a carrier SOCKS5 listener ("host:port", e.g. "127.0.0.1:41234").
+	// Empty dials directly on the host network (GlassHaven/Haven#876).
+	SOCKS5Proxy string
 	// Performance configures the tunnel's buffer pool cap and batch size.
 	Performance Performance
 }
@@ -234,12 +242,20 @@ func New(opts Options) (*Client, error) {
 		wgdevice.SetMaxBatchSizeOverride(*opts.Performance.MaxBatchSize)
 	}
 
+	socks5Proxy := strings.TrimSpace(opts.SOCKS5Proxy)
+	if socks5Proxy != "" {
+		if _, _, err := net.SplitHostPort(socks5Proxy); err != nil {
+			return nil, fmt.Errorf("invalid SOCKS5Proxy %q: %w", socks5Proxy, err)
+		}
+	}
+
 	return &Client{
-		deviceName: opts.DeviceName,
-		setupKey:   opts.SetupKey,
-		jwtToken:   opts.JWTToken,
-		config:     config,
-		recorder:   peer.NewRecorder(config.ManagementURL.String()),
+		deviceName:  opts.DeviceName,
+		setupKey:    opts.SetupKey,
+		jwtToken:    opts.JWTToken,
+		socks5Proxy: socks5Proxy,
+		config:      config,
+		recorder:    peer.NewRecorder(config.ManagementURL.String()),
 	}, nil
 }
 
@@ -261,6 +277,7 @@ func (c *Client) Start(startCtx context.Context) error {
 
 	// nolint:staticcheck
 	ctx = context.WithValue(ctx, system.DeviceNameCtxKey, c.deviceName)
+	ctx = nbnet.WithSOCKS5Proxy(ctx, c.socks5Proxy)
 
 	authClient, err := auth.NewAuth(ctx, c.config.PrivateKey, c.config.ManagementURL, c.config)
 	if err != nil {

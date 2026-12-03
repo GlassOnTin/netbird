@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"strings"
 
 	"github.com/hashicorp/go-multierror"
 	log "github.com/sirupsen/logrus"
@@ -18,6 +19,12 @@ import (
 // DialContext wraps the net.Dialer's DialContext method to use the custom connection
 func (d *Dialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
 	log.Debugf("Dialing %s %s", network, address)
+
+	if strings.HasPrefix(network, "tcp") {
+		if proxyAddr := SOCKS5ProxyFromContext(ctx); proxyAddr != "" {
+			return DialSOCKS5Context(ctx, proxyAddr, address, d.Dialer)
+		}
+	}
 
 	if CustomRoutingDisabled() || AdvancedRouting() {
 		return d.Dialer.DialContext(ctx, network, address)

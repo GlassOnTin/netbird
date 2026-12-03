@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/netbirdio/netbird/client/internal/auth"
+	nbnet "github.com/netbirdio/netbird/client/net"
 )
 
 // SSHAuthInfo carries the OIDC device-flow details a UI needs to open the
@@ -34,11 +35,13 @@ type sshAuthState struct {
 func (c *Client) RequestSSHAuth(ctx context.Context, hint string) (*SSHAuthInfo, error) {
 	c.mu.Lock()
 	config := c.config
+	socks5Proxy := c.socks5Proxy
 	c.mu.Unlock()
 	if config == nil {
 		return nil, fmt.Errorf("client is not configured")
 	}
 
+	ctx = nbnet.WithSOCKS5Proxy(ctx, socks5Proxy)
 	flow, err := auth.NewOAuthFlow(ctx, config, false, true, hint)
 	if err != nil {
 		return nil, fmt.Errorf("create oauth flow: %w", err)

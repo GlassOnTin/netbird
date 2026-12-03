@@ -14,6 +14,7 @@ import (
 
 	log "github.com/sirupsen/logrus"
 
+	nbnet "github.com/netbirdio/netbird/client/net"
 	auth "github.com/netbirdio/netbird/shared/relay/auth/hmac"
 	"github.com/netbirdio/netbird/shared/relay/client/dialer"
 	netErr "github.com/netbirdio/netbird/shared/relay/client/dialer/net"
@@ -394,6 +395,10 @@ func (c *Client) Close() error {
 
 func (c *Client) connect(ctx context.Context) (*RelayAddr, error) {
 	mode := transportModeFromEnv()
+	if nbnet.SOCKS5ProxyFromContext(ctx) != "" {
+		// Carrier SOCKS5 listener carries TCP only; avoid UDP QUIC probes.
+		mode = TransportModeWS
+	}
 	dialers := c.getDialers(mode)
 
 	var conn net.Conn

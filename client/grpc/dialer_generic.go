@@ -18,8 +18,25 @@ import (
 	nbnet "github.com/netbirdio/netbird/client/net"
 )
 
-func WithCustomDialer(_ bool, _ string) grpc.DialOption {
+func WithCustomDialer(tlsEnabled bool, component string) grpc.DialOption {
+	return withCustomDialerContext(context.Background(), tlsEnabled, component)
+}
+
+func withCustomDialerContext(outerCtx context.Context, _ bool, _ string) grpc.DialOption {
+	capturedProxy := nbnet.SOCKS5ProxyFromContext(outerCtx)
 	return grpc.WithContextDialer(func(ctx context.Context, addr string) (net.Conn, error) {
+		proxyAddr := capturedProxy
+		if proxyAddr == "" {
+			proxyAddr = nbnet.SOCKS5ProxyFromContext(ctx)
+		}
+		if proxyAddr != "" {
+			conn, err := nbnet.DialSOCKS5Context(ctx, proxyAddr, addr, nbnet.NewDialer().Dialer)
+			if err != nil {
+				return nil, fmt.Errorf("nbnet.DialSOCKS5Context: %w", err)
+			}
+			return conn, nil
+		}
+
 		if runtime.GOOS == "linux" {
 			currentUser, err := user.Current()
 			if err != nil {

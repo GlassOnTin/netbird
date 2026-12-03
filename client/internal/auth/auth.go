@@ -2,6 +2,8 @@ package auth
 
 import (
 	"context"
+	"net"
+	"net/http"
 	"net/url"
 	"strings"
 	"sync"
@@ -15,6 +17,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/netbirdio/netbird/client/internal/profilemanager"
+	nbnet "github.com/netbirdio/netbird/client/net"
 	"github.com/netbirdio/netbird/client/ssh"
 	"github.com/netbirdio/netbird/client/system"
 	mgm "github.com/netbirdio/netbird/shared/management/client"
@@ -50,6 +53,7 @@ type Auth struct {
 	privateKey    wgtypes.Key
 	mgmURL        *url.URL
 	mgmTLSEnabled bool
+	socks5Proxy   string
 }
 
 // NewAuth creates a new Auth instance that manages authentication flows
@@ -80,6 +84,7 @@ func NewAuth(ctx context.Context, privateKey string, mgmURL *url.URL, config *pr
 		privateKey:    myPrivateKey,
 		mgmURL:        mgmURL,
 		mgmTLSEnabled: mgmTLSEnabled,
+		socks5Proxy:   nbnet.SOCKS5ProxyFromContext(ctx),
 	}, nil
 }
 
@@ -303,6 +308,15 @@ func (a *Auth) getDeviceFlow(client *mgm.GrpcClient) (*DeviceAuthorizationFlow, 
 	flow, err := NewDeviceAuthorizationFlow(*config)
 	if err != nil {
 		return nil, err
+	}
+	if proxyAddr := a.socks5Proxy; proxyAddr != "" {
+		if hc, ok := flow.HTTPClient.(*http.Client); ok {
+			if tr, ok := hc.Transport.(*http.Transport); ok {
+				tr.DialContext = func(dialCtx context.Context, _, addr string) (net.Conn, error) {
+					return nbnet.DialSOCKS5Context(dialCtx, proxyAddr, addr, nbnet.NewDialer().Dialer)
+				}
+			}
+		}
 	}
 
 	return flow, nil

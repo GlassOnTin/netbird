@@ -10,7 +10,7 @@ import (
 
 // Dial connects to the address on the named network.
 func (n *Net) Dial(network, address string) (net.Conn, error) {
-	return nbnet.NewDialer().Dial(network, address)
+	return nbnet.NewDialer().DialContext(n.ctx, network, address)
 }
 
 // DialUDP connects to the address on the named UDP network.
@@ -20,5 +20,5 @@ func (n *Net) DialUDP(network string, laddr, raddr *net.UDPAddr) (transport.UDPC
 
 // DialTCP connects to the address on the named TCP network.
 func (n *Net) DialTCP(network string, laddr, raddr *net.TCPAddr) (transport.TCPConn, error) {
-	return nbnet.DialTCP(network, laddr, raddr)
+	return nbnet.DialTCPContext(n.ctx, network, laddr, raddr)
 }
