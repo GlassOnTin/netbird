@@ -25,6 +25,7 @@ import (
 	"github.com/netbirdio/netbird/encryption"
 	"github.com/netbirdio/netbird/shared/management/domain"
 	nbmgmtgrpc "github.com/netbirdio/netbird/shared/management/grpc"
+	nbnetworkmap "github.com/netbirdio/netbird/shared/management/networkmap"
 	"github.com/netbirdio/netbird/shared/management/proto"
 	"github.com/netbirdio/netbird/util/wsproxy"
 )
@@ -472,11 +473,35 @@ func (c *GrpcClient) GetNetworkMap(sysInfo *system.Info) (*proto.NetworkMap, err
 		return nil, err
 	}
 
-	if decryptedResp.GetNetworkMap() == nil {
-		return nil, fmt.Errorf("invalid msg, required network map")
-	}
+	return extractNetworkMapFromSyncResponse(c.ctx, decryptedResp, c.key.PublicKey().String())
+}
 
-	return decryptedResp.GetNetworkMap(), nil
+func extractNetworkMapFromSyncResponse(ctx context.Context, resp *proto.SyncResponse, localPubKey string) (*proto.NetworkMap, error) {
+	if nm := resp.GetNetworkMap(); nm != nil {
+		return nm, nil
+	}
+	if resp.GetVersion() == int32(nbmgmtgrpc.ComponentNetworkMap) || resp.GetNetworkMapEnvelope() != nil {
+		envelope := resp.GetNetworkMapEnvelope()
+		if envelope == nil {
+			return nil, fmt.Errorf("invalid msg, required network map envelope")
+		}
+		dnsName := ""
+		if pc := resp.GetPeerConfig(); pc != nil {
+			fqdn := pc.GetFqdn()
+			for i := 0; i < len(fqdn); i++ {
+				if fqdn[i] == '.' && i+1 < len(fqdn) {
+					dnsName = fqdn[i+1:]
+					break
+				}
+			}
+		}
+		result, err := nbnetworkmap.EnvelopeToNetworkMap(ctx, envelope, localPubKey, dnsName)
+		if err != nil {
+			return nil, fmt.Errorf("decode network map envelope: %w", err)
+		}
+		return result.NetworkMap, nil
+	}
+	return nil, fmt.Errorf("invalid msg, required network map")
 }
 
 func (c *GrpcClient) connectToSyncStream(ctx context.Context, serverPubKey wgtypes.Key, sysInfo *system.Info) (proto.ManagementService_SyncClient, error) {
